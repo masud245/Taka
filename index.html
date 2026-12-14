@@ -1,0 +1,54 @@
+<!DOCTYPE html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+body{margin:0;background:#062b1d;color:#eafff3;font-family:system-ui,sans-serif;padding:14px 14px 90px}
+.c{background:#0d4430;border:1px solid #1c6b4a;border-radius:16px;padding:14px;margin:10px 0;overflow-wrap:anywhere}
+.big{font-size:34px;font-weight:800}small{opacity:.7}
+button{background:#f5c451;color:#20210a;border:0;border-radius:12px;padding:10px 14px;font-weight:700;margin:4px 4px 0 0}button:disabled{opacity:.45}
+input,select{box-sizing:border-box;width:100%;padding:11px;margin:4px 0;border-radius:10px;border:1px solid #1c6b4a;background:#062b1d;color:#fff}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#08351f;padding:6px}nav button{flex:1;background:none;color:#cfe}nav .on{background:#1c6b4a}
+</style></head><body><div id="app">লোড হচ্ছে…</div><nav id="nav"></nav>
+<script>
+const tg=Telegram.WebApp;tg.ready();tg.expand();
+let S,tab='home';
+const $=i=>document.getElementById(i),val=i=>$(i).value;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+async function api(action,data){
+  try{const r=await fetch('/api',{method:'POST',body:JSON.stringify({action,init:tg.initData,...data})}),j=await r.json();
+    if(j.error)return S?tg.showAlert(j.error):$('app').textContent=j.error;
+    S=j;draw();if(j.msg)tg.showAlert(j.msg);
+  }catch(e){$('app').textContent='সংযোগ সমস্যা, আবার খুলুন'}
+}
+const card=h=>`<div class="c">${h}</div>`,btn=(t,c,d='')=>`<button onclick="${c}" ${d}>${t}</button>`,inp=(i,p,v='')=>`<input id="${i}" placeholder="${p}" value="${esc(v)}">`;
+const st={pending:'⏳ অপেক্ষায়',approved:'✅ অনুমোদিত',rejected:'❌ বাতিল'};
+// কুইজের বিজ্ঞাপন পরে এখানে বসবে
+async function beforeQuiz(id){open_=id;draw()}
+let open_;
+const pages={
+  home:()=>card(`ব্যালেন্স<div class="big">৳ ${S.me.bal}</div><small>মোট আয় ৳ ${S.me.earned}</small>`)+(S.set.notice?card('📢 '+esc(S.set.notice)):'')+
+    card(`🎁 ডেইলি চেক-ইন +৳${S.set.checkin}<br>`+btn('নিন',"api('checkin')",S.me.last===S.today?'disabled':''))+
+    S.me.log.map(l=>card(`${esc(l.t)} <b style="float:right">${l.a>0?'+':''}${l.a}</b><br><small>${l.d}</small>`)).join(''),
+  tasks:()=>S.tasks.map(t=>card(`<b>${esc(t.title)}</b> +৳${t.reward}<br>`+btn('লিংক খুলুন',`tg.openLink(S.tasks.find(x=>x.id===${t.id}).url)`)+
+    (t.status&&t.status!=='rejected'?st[t.status]:inp('p'+t.id,'প্রমাণ (আপনার ইউজারনেম/তথ্য)')+btn('জমা দিন',`api('submit',{id:${t.id},proof:val('p${t.id}')})`)))).join('')||card('এখনো কোনো টাস্ক নেই'),
+  quiz:()=>S.quizzes.map(q=>card(`<b>${esc(q.q)}</b> +৳${q.reward}<br>`+(q.done?'✔ খেলেছেন':open_===q.id?q.options.map((o,i)=>btn(esc(o),`api('answer',{id:${q.id},choice:${i}})`)).join(''):btn('খেলুন',`beforeQuiz(${q.id})`)))).join('')||card('এখনো কোনো কুইজ নেই'),
+  refer:()=>{if(!S.bot)return card('বটের ইউজারনেম পাওয়া যায়নি, অ্যাপটি আবার খুলুন');const l=`https://t.me/${S.bot}?startapp=${S.me.id}`;return card(`বট: <b>@${esc(S.bot)}</b><br>প্রতি ভেরিফাইড রেফারে ৳${S.set.refer}<br><small>${l}</small><br>`+btn('Telegram-এ পাঠান',`tg.openTelegramLink('https://t.me/share/url?url='+encodeURIComponent('${l}'))`))+
+    S.refs.map(r=>card(esc(r.name)+(r.verified?' ✅':' ⏳'))).join('')},
+  wallet:()=>card(`<div class="big">৳ ${S.me.bal}</div>সর্বনিম্ন ৳${S.set.min}<select id="m"><option>bKash</option><option>Nagad</option></select>${inp('n','নম্বর')}${inp('a','পরিমাণ')}`+btn('উইথড্র',"api('withdraw',{method:val('m'),number:val('n'),amount:val('a')})"))+
+    S.withdraws.map(w=>card(`৳${w.amount} ${w.method} — ${st[w.status]}`)).join(''),
+  admin:()=>{const A=S.admin,s=S.set,rv=(type,id)=>btn('✅',`api('review',{type:'${type}',id:${id},ok:true})`)+btn('❌',`api('review',{type:'${type}',id:${id},ok:false})`);
+    return card('<b>সেটিংস</b><small><br>নাম, নোটিশ, চেক-ইন, রেফার, সর্বনিম্ন উইথড্র</small>'+inp('sn','নাম',s.name)+inp('so','নোটিশ',s.notice)+inp('sc','চেক-ইন',s.checkin)+inp('sr','রেফার',s.refer)+inp('sm','সর্বনিম্ন',s.min)+btn('সেভ',"api('settings',{name:val('sn'),notice:val('so'),checkin:val('sc'),refer:val('sr'),min:val('sm')})"))+
+    card('<b>নতুন টাস্ক</b>'+inp('tt','নাম')+inp('tu','https:// লিংক')+inp('tr','পুরস্কার')+btn('যোগ করুন',"api('addTask',{title:val('tt'),url:val('tu'),reward:val('tr')})"))+
+    card('<b>নতুন কুইজ</b>'+inp('qq','প্রশ্ন')+[1,2,3,4].map(i=>inp('o'+i,'অপশন '+i)).join('')+inp('qc','সঠিক অপশন নম্বর')+inp('qr','পুরস্কার')+btn('যোগ করুন',"api('addQuiz',{q:val('qq'),options:[1,2,3,4].map(i=>val('o'+i)),correct:val('qc'),reward:val('qr')})"))+
+    S.tasks.map(t=>card('টাস্ক: '+esc(t.title)+'<br>'+btn('মুছুন',`api('del',{type:'task',id:${t.id}})`))).join('')+
+    S.quizzes.map(q=>card('কুইজ: '+esc(q.q)+'<br>'+btn('মুছুন',`api('del',{type:'quiz',id:${q.id}})`))).join('')+
+    A.subs.map(x=>card(`প্রমাণ (${x.uid}): ${esc(x.title)}<br>${esc(x.proof)}<br>`+rv('sub',x.id))).join('')+
+    A.withdraws.map(x=>card(`উইথড্র (${x.uid}): ৳${x.amount} ${x.method} ${esc(x.number)}<br><small>টাকা পাঠিয়ে তারপর ✅ দিন</small><br>`+rv('withdraw',x.id))).join('')+
+    `<h3>ইউজার ${A.users.length}</h3>`+A.users.map(u=>card(`${esc(u.name)} @${esc(u.username)}<br><small>${u.id} • ৳${u.bal}</small><br>`+btn(u.banned?'আনব্যান':'ব্যান',`api('ban',{uid:${u.id}})`))).join('')}
+};
+function draw(){
+  $('app').innerHTML=`<h2>${esc(S.set.name)}</h2><small>${esc(S.me.name)} ${S.me.username?'@'+esc(S.me.username):''} • ID: ${S.me.id}</small>`+pages[tab]();
+  const n={home:'হোম',tasks:'টাস্ক',quiz:'কুইজ',refer:'রেফার',wallet:'ওয়ালেট'};if(S.isAdmin)n.admin='অ্যাডমিন';
+  $('nav').innerHTML=Object.entries(n).map(([k,v])=>btn(v,`tab='${k}';draw()`,tab===k?'class="on"':'')).join('');
+}
+api('load');
+</script></body></html>
